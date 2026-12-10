@@ -33,7 +33,7 @@ function createApp({ compiler = compileRuleset, logger = console, now, registry 
       if (!session && event.type === 'SESSION_START') session = registry.create(event.session_id, event.config);
       if (!session) throw new ApiError('UNKNOWN_SESSION', 'no SESSION_START for this session');
       checkAccounts(session, event);
-      const result = await session.submit(event);
+      const result = await session.submit(event, body);
       return res.status(result.status).json(result.body);
     } catch (e) { next(e); }
   });

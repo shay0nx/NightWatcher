@@ -10,13 +10,13 @@ const ACK = () => ({ decision: 'ACK', reason_codes: ['NONE'], matched_rules: [],
 const ok = (body) => ({ status: 200, body });
 const err = (status, code) => ({ status, body: { error: code } });
 
-// Stable stringify so key order never matters; received_at is ignored (it varies per delivery, PS §7.2).
+// Stable stringify so key order never matters; compares whole parsed payload (assumption).
 function canonical(v) {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
   return JSON.stringify(v);
 }
-const payloadHash = (event) => { const { received_at, ...rest } = event; return canonical(rest); }; // eslint-disable-line no-unused-vars
+const payloadHash = (obj) => canonical(obj);
 
 class Session {
   constructor(id, config, { compiler, now = Date.now, logger = console } = {}) {
@@ -35,12 +35,13 @@ class Session {
     this.fraudPayees = new Set();
     this.ruleset = { default: (config.rules && config.rules.default) || { decision: 'APPROVE', reason: 'NONE' }, rules: [] };
     this.timer = null;
+    this.processing = false;
     this.gapMs = Math.min(Math.max(config.gap_timeout_ms, 0), MAX_GAP_MS);
   }
 
   /** Returns a promise of {status, body}. Never rejects. */
-  submit(event) {
-    const hash = payloadHash(event);
+  submit(event, rawBody) {
+    const hash = payloadHash(rawBody !== undefined ? rawBody : event);
     const existing = this.entries.get(event.seq);
     if (existing) return existing.hash === hash ? existing.promise : Promise.resolve(err(409, 'PAYLOAD_MISMATCH'));
     if (event.seq < this.nextSeq) return Promise.resolve(err(409, 'STALE_SEQ')); // slot already given up
@@ -53,25 +54,31 @@ class Session {
 
   // Process consecutive events; give up a missing slot once the gap timeout has passed (per slot, from the
   // earliest arrival of a higher waiting seq: PROVISIONAL C5).
-  advance() {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    for (;;) {
-      const entry = this.entries.get(this.nextSeq);
-      if (entry) { this.process(entry); this.nextSeq += 1; continue; }
-      let earliest = Infinity;
-      for (const e of this.entries.values()) if (!e.done && e.arrivedAt < earliest) earliest = e.arrivedAt;
-      if (earliest === Infinity) return; // nothing waiting
-      const wait = earliest + this.gapMs - this.now();
-      if (wait <= 0) { this.nextSeq += 1; continue; } // give the slot up
-      this.timer = setTimeout(() => { this.timer = null; this.advance(); }, wait);
-      return;
+  async advance() {
+    if (this.processing) return;
+    this.processing = true;
+    try {
+      if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+      for (;;) {
+        const entry = this.entries.get(this.nextSeq);
+        if (entry) { await this.process(entry); this.nextSeq += 1; continue; }
+        let earliest = Infinity;
+        for (const e of this.entries.values()) if (!e.done && e.arrivedAt < earliest) earliest = e.arrivedAt;
+        if (earliest === Infinity) return; // nothing waiting
+        const wait = earliest + this.gapMs - this.now();
+        if (wait <= 0) { this.nextSeq += 1; continue; } // give the slot up
+        this.timer = setTimeout(() => { this.timer = null; this.advance(); }, wait);
+        return;
+      }
+    } finally {
+      this.processing = false;
     }
   }
 
-  process(entry) {
+  async process(entry) {
     let res;
     try {
-      res = this.handle(entry.event);
+      res = await this.handle(entry.event);
     } catch (e) {
       this.logger.error('processing failed', e && e.stack);
       res = err(500, 'INTERNAL');
@@ -86,20 +93,20 @@ class Session {
     if (!this.records.has(event.seq)) this.records.set(event.seq, { event });
   }
 
-  compile(rulesJson) {
-    try { return { ruleset: this.compiler(rulesJson) }; } catch (e) { return { error: e }; }
+  async compile(rulesJson) {
+    try { return { ruleset: await this.compiler(rulesJson) }; } catch (e) { return { error: e }; }
   }
 
-  handle(event) {
+  async handle(event) {
     let res;
     switch (event.type) {
       case 'SESSION_START': {
-        const c = this.compile(event.config.rules);
+        const c = await this.compile(event.config.rules);
         if (c.error) { this.ruleset = { default: event.config.rules.default || this.ruleset.default, rules: [] }; res = err(422, 'COMPILATION_FAILED'); } else { this.ruleset = c.ruleset; res = ok(ACK()); }
         break;
       }
       case 'RULES_UPDATE': {
-        const c = this.compile(event.rules);
+        const c = await this.compile(event.rules);
         if (c.error) res = err(422, 'COMPILATION_FAILED'); else { this.ruleset = c.ruleset; res = ok(ACK()); }
         break;
       }

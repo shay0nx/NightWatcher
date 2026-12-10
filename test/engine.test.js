@@ -60,15 +60,17 @@ test('SEQ-04 several consecutive gaps all expire together (not 1 timeout each)',
   assert.ok(Date.now() - t0 < 400);
 });
 
-test('SEQ-06/07 duplicate replays first response; different payload is PAYLOAD_MISMATCH; received_at ignored', async () => {
+test('SEQ-06/07 duplicate replays first response; different payload is PAYLOAD_MISMATCH', async () => {
   const { s } = await open();
   const e = transfer(2, 100);
   const first = await s.submit(e);
-  const again = await s.submit({ ...transfer(2, 100), received_at: ts(50) }); // same payload, different delivery time
+  const again = await s.submit(transfer(2, 100)); // identical parsed payload
   assert.deepEqual(again, first);
   assert.equal(s.accounts.get('A-1').avail, 900); // not debited twice
   const mism = await s.submit(transfer(2, 101));
   assert.deepEqual(mism, { status: 409, body: { error: 'PAYLOAD_MISMATCH' } });
+  const mismTime = await s.submit({ ...transfer(2, 100), received_at: ts(50) });
+  assert.deepEqual(mismTime, { status: 409, body: { error: 'PAYLOAD_MISMATCH' } });
 });
 
 test('SEQ-06 identical copies in flight share one result; waiting duplicate with other payload is a mismatch', async () => {
