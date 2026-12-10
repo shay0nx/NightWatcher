@@ -62,7 +62,7 @@ test('HTTP critical flows: APPROVE, DECLINE (insufficient & fraud rule), HOLD + 
   assert.deepEqual(appRes.body.matched_rules, []);
   assert.deepEqual(appRes.body.actions, []);
   assert.equal(appRes.body.balance_after, 9000);
-  assert.equal(typeof appRes.body.explanation, 'string');
+  assert.equal(appRes.body.explanation, 'APPROVE by default (NONE).');
 
   // 2. HOLD -> FRAUD verdict (releases 2500)
   const holdA = await post(mkTr(3, 2500, 2));
@@ -71,6 +71,7 @@ test('HTTP critical flows: APPROVE, DECLINE (insufficient & fraud rule), HOLD + 
   assert.deepEqual(holdA.body.reason_codes, ['MULE_ACTIVITY']);
   assert.deepEqual(holdA.body.matched_rules, ['R-HOLD-1']);
   assert.equal(holdA.body.balance_after, 6500);
+  assert.equal(holdA.body.explanation, 'HOLD by R-HOLD-1 (MULE_ACTIVITY).');
 
   const vFraud = await post({ session_id: 'CRIT-HTTP', seq: 4, type: 'ANALYST_VERDICT', ts: '2026-12-10T23:03:00+06:00', received_at: '2026-12-10T23:03:01+06:00', ref_seq: 3, verdict: 'FRAUD' });
   assert.equal(vFraud.status, 200);
@@ -93,6 +94,7 @@ test('HTTP critical flows: APPROVE, DECLINE (insufficient & fraud rule), HOLD + 
   assert.deepEqual(insRes.body.matched_rules, []);
   assert.deepEqual(insRes.body.actions, []);
   assert.equal(insRes.body.balance_after, 6000);
+  assert.match(insRes.body.explanation, /^DECLINE \(INSUFFICIENT_FUNDS\): available balance 6000 is lower than 7000\.$/);
 
   // 4. DECLINE due to fraud rule R-DEC-1 (5000, freeze: true)
   const decRes = await post(mkTr(8, 5000, 7));
@@ -102,6 +104,14 @@ test('HTTP critical flows: APPROVE, DECLINE (insufficient & fraud rule), HOLD + 
   assert.deepEqual(decRes.body.matched_rules, ['R-DEC-1']);
   assert.deepEqual(decRes.body.actions, [{ type: 'FREEZE', account_id: 'A-113' }]);
   assert.equal(decRes.body.balance_after, 6000);
+  assert.equal(decRes.body.explanation, 'DECLINE by R-DEC-1 (ACCOUNT_TAKEOVER), account frozen.');
+
+  // 5. DECLINE due to frozen account
+  const frzRes = await post(mkTr(9, 100, 8));
+  assert.equal(frzRes.status, 200);
+  assert.equal(frzRes.body.decision, 'DECLINE');
+  assert.deepEqual(frzRes.body.reason_codes, ['ACCOUNT_FROZEN']);
+  assert.equal(frzRes.body.explanation, 'DECLINE (ACCOUNT_FROZEN): account A-113 is frozen.');
 });
 
 test('HTTP benchmark: 30 concurrent requests latency & 8s limit', async () => {

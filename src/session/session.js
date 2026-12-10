@@ -16,6 +16,13 @@ function canonical(v) {
   if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
   return JSON.stringify(v);
 }
+function formatExplanation({ decision, reasons, ids, facts, actions }) {
+  const head = `${decision}${ids.length ? ` by ${ids.join(', ')}` : ' by default'} (${reasons.join(', ')})`;
+  const act = actions.length ? ', account frozen' : '';
+  const factStr = Object.entries(facts).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+  return `${head}${act}${factStr ? `; facts: ${factStr}` : ''}.`;
+}
+
 const payloadHash = (obj) => { const { received_at, ...rest } = obj; return canonical(rest); }; // eslint-disable-line no-unused-vars
 
 class Session {
@@ -169,7 +176,7 @@ class Session {
     const ids = matched.map((r) => r.id);
     return ok({
       decision, reason_codes: reasons, matched_rules: ids, actions, balance_after: acct.avail, facts,
-      explanation: `${decision}${ids.length ? ` by ${ids.join(', ')}` : ' (no rule matched)'} (${reasons.join(', ')}); balance after ${acct.avail}.`,
+      explanation: formatExplanation({ decision, reasons, ids, facts, actions }),
     });
   }
 

@@ -49,7 +49,7 @@ test('Night 0 full HTTP replay: every delivery matches official status and all f
     const body = await res.json();
     if (d.body.explanation !== undefined) {
       assert.equal(typeof body.explanation, 'string');
-      assert.ok(body.explanation.length > 0);
+      assert.equal(body.explanation, d.body.explanation);
       const { explanation: _a, ...actual } = body;
       const { explanation: _b, ...expected } = d.body;
       assert.deepEqual(actual, expected);
