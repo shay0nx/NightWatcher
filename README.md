@@ -7,22 +7,60 @@ Stateful, deterministic HTTP rule engine for RUET CSE Fest 2K27 Byte City AI Hac
 - `POST /decide` -> synchronous event evaluation (`200`, `400`, `409`, `422`)
 
 ## Run & Test
+
+Install dependencies:
+
 ```bash
 npm install
-npm test
-npm start
 ```
-Environment variables:
-- `PORT` (default `3000`)
-- `LLM_API_KEY` (optional): if set, rule texts are compiled via LLM (4 s timeout, cached by rule text, `422 COMPILATION_FAILED` on error). If unset, uses the built-in deterministic English parser.
-- `LLM_MODEL` / `LLM_BASE_URL` (optional overrides for OpenAI-compatible or Gemini endpoints).
 
-## Deploy (Single Always-On Instance — Do Not Use Cluster/Serverless/Sleeping Free Tiers)
-Because session state is held in memory, run **exactly one** Node.js process on an always-on host:
-1. **Render (Starter paid instance, $7/mo, no spin-down)** or **Railway / Fly.io (1 machine, min_machines_running=1)** or **VPS (Ubuntu + systemd/pm2, behind Caddy/Nginx HTTPS)**:
-   - Build command: `npm install`
-   - Start command: `node src/server.js`
-   - Health check path: `/health`
-   - Instances: `1` (never scale horizontally)
-2. Verify after deploy:
-   - `curl https://<your-base-url>/health` -> `{"status":"ok"}`
+Run automated tests:
+
+```bash
+npm test
+```
+
+Start the server:
+
+```bash
+node src/server.js
+```
+
+The server listens on port 3000 by default.
+
+## Environment Variables
+
+- `PORT`: Server port (default: 3000).
+- `LLM_API_KEY`: Optional API key for external English-rule compilation. When unset, the built-in deterministic parser is used.
+- `LLM_MODEL` / `LLM_BASE_URL`: Optional model and API endpoint configuration.
+
+The external LLM integration has not been verified against a live provider. The tested configuration uses the deterministic parser.
+
+## Deployment
+
+Deploy exactly one always-on Node.js instance.
+
+Recommended configuration:
+
+- Build command: `npm install`
+- Start command: `node src/server.js`
+- Health check: `/health`
+- Port: Use the hosting platform's `PORT` environment variable.
+- Instance count: 1
+- HTTPS: Required.
+
+Do not use serverless deployment, multiple instances, or automatic scale-to-zero because session state is stored in memory.
+
+After deployment, verify:
+
+```bash
+curl https://YOUR-BASE-URL/health
+```
+
+Expected response:
+
+```json
+{"status":"ok"}
+```
+
+**Important:** Restarting the server clears in-memory session state. Keep the service running throughout the evaluation window.
