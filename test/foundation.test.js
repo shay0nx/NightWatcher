@@ -1,6 +1,6 @@
-'use strict';
+﻿'use strict';
 // Tests built from the official Night 0 structures (docs/Night_Watch_Night_0.json).
-// A 501 NOT_IMPLEMENTED reply means "passed validation; processing arrives in a later milestone".
+// A 200 reply to an "accepted" event means it passed validation and was processed (compiler stubbed).
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,7 +14,7 @@ const ev = (seq) => clone(N0.deliveries.find((d) => d.event.seq === seq).event);
 
 let server, base, n = 0;
 before(async () => {
-  const app = createApp({ logger: { error() {} } });
+  const app = createApp({ logger: { error() {} }, compiler: (r) => ({ default: r.default, rules: [] }) });
   await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -28,6 +28,7 @@ async function openSession() {
   const sid = `T-${++n}`;
   const start = ev(1);
   start.session_id = sid;
+  start.config.gap_timeout_ms = 1; // keep tests fast: far-ahead events give up missing slots at once
   start.config.accounts.push({ account_id: 'A-200', customer_id: 'C-200', balance: 5000 });
   const r = await post(start);
   assert.equal(r.status, 200);
@@ -41,7 +42,8 @@ async function expectErr(res, status, code) {
   assert.deepEqual(await res.json(), { error: code }); // PS §8.4: body is exactly {"error": CODE}
 }
 const bad400 = async (event, code) => expectErr(await post(event), 400, code);
-const accepted = async (event) => assert.equal((await post(event)).status, 501);
+let seqCtr = 1000; // fresh seq per accepted event so earlier accepted events never collide
+const accepted = async (event) => assert.equal((await post({ ...event, seq: ++seqCtr })).status, 200);
 
 // Produces a mutated copy: path like 'customer.segment'
 function mutate(e, p, value, remove = false) {
@@ -63,7 +65,7 @@ test('N0: every official Night 0 event passes validation; seq 1 gets the officia
       assert.equal(r.status, 200);
       assert.deepEqual(await r.json(), d.body);
     } else {
-      assert.equal(r.status, 501, `seq ${e.seq} ${e.type} was rejected`);
+      assert.equal(r.status, 200, `seq ${e.seq} ${e.type} was rejected`);
     }
   }
 });
@@ -355,3 +357,4 @@ test('unlisted fields are ignored', async () => {
 test('unknown route is JSON', async () => {
   await expectErr(await fetch(`${base}/nope`), 404, 'NOT_FOUND');
 });
+

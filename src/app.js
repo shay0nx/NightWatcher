@@ -4,6 +4,7 @@ const { ApiError, errorBody } = require('./errors');
 const { SessionRegistry } = require('./session/registry');
 const { validateEvent } = require('./validation/event');
 const { MONEY_IN, MONEY_OUT } = require('./config/constants');
+const { compileRuleset } = require('./rules/compiler');
 
 // PS §8.4 UNKNOWN_ACCOUNT: a money event's account_id, or the counterparty of an INTERNAL transfer,
 // must be in config.accounts.
@@ -15,31 +16,25 @@ function checkAccounts(session, event) {
   }
 }
 
-const ACK = () => ({ decision: 'ACK', reason_codes: ['NONE'], matched_rules: [], actions: [] });
-
-function createApp({ registry = new SessionRegistry(), logger = console } = {}) {
+function createApp({ compiler = compileRuleset, logger = console, now, registry = new SessionRegistry({ compiler, logger, now }) } = {}) {
   const app = express();
   app.disable('x-powered-by');
 
   app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
 
   // Read the raw body ourselves so malformed JSON maps to our exact error code (VAL-01).
-  app.post('/decide', express.text({ type: () => true, limit: '1mb' }), (req, res, next) => {
+  app.post('/decide', express.text({ type: () => true, limit: '1mb' }), async (req, res, next) => {
     try {
       let body;
       try { body = JSON.parse(typeof req.body === 'string' ? req.body : ''); } catch { throw new ApiError('MALFORMED_JSON', 'body is not valid JSON'); }
       const event = validateEvent(body);
 
-      if (event.type === 'SESSION_START') {
-        // M1 stub: ordering/idempotency arrive in milestone 2.
-        if (!registry.has(event.session_id)) registry.create(event.session_id, event.config);
-        return res.status(200).json(ACK());
-      }
-      const session = registry.get(event.session_id);
+      let session = registry.get(event.session_id);
+      if (!session && event.type === 'SESSION_START') session = registry.create(event.session_id, event.config);
       if (!session) throw new ApiError('UNKNOWN_SESSION', 'no SESSION_START for this session');
       checkAccounts(session, event);
-      // Not yet implemented event processing (later milestones).
-      return res.status(501).json({ error: 'NOT_IMPLEMENTED' });
+      const result = await session.submit(event);
+      return res.status(result.status).json(result.body);
     } catch (e) { next(e); }
   });
 
