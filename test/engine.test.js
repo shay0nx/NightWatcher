@@ -93,6 +93,22 @@ test('RUL multi-match precedence: DECLINE > HOLD > APPROVE, reason_codes only fr
   assert.deepEqual(res.body.matched_rules, ['R-APP', 'R-HLD', 'R-DEC']);
 });
 
+test('RUL multi-match NONE handling: omit NONE when other winning reasons exist; keep ["NONE"] if only NONE', async () => {
+  const dNone = rule('D1', 1, always, { decision: 'DECLINE', reason: 'NONE', freeze: false });
+  const dMule = rule('D2', 2, always, { decision: 'DECLINE', reason: 'MULE_ACTIVITY', freeze: false });
+  const { s: s1 } = await open(ruleset([dNone, dMule]));
+  const r1 = await s1.submit(transfer(2, 100));
+  assert.equal(r1.body.decision, 'DECLINE');
+  assert.deepEqual(r1.body.reason_codes, ['MULE_ACTIVITY']);
+
+  // NONE-only among winning rules (even if lower-severity HOLD had a fraud reason)
+  const hAto = rule('H1', 1, always, { decision: 'HOLD', reason: 'ACCOUNT_TAKEOVER', freeze: false });
+  const { s: s2 } = await open(ruleset([hAto, dNone]));
+  const r2 = await s2.submit(transfer(2, 100));
+  assert.equal(r2.body.decision, 'DECLINE');
+  assert.deepEqual(r2.body.reason_codes, ['NONE']);
+});
+
 test('SEQ-06 identical copies in flight share one result; waiting duplicate with other payload is a mismatch', async () => {
   const { s } = await open();
   const p = [s.submit(transfer(3, 100)), s.submit(transfer(3, 100)), s.submit(transfer(3, 200))];
