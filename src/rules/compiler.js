@@ -257,6 +257,9 @@ function parseLeaf(clause) {
   const neq = /(?:is not equal to|is something other than)\s+([\s\S]+)$/i.exec(clause);
   if (neq) return { fact: identifyFact(clause), op: 'neq', value: parseValueToken(neq[1]) };
 
+  // RL §1.7: "aged 60 or more" is age_band "60+", not numeric gte 60
+  if (/aged\s+60\s+or\s+more|60\s+or\s+older/i.test(low)) return { fact: 'event.customer.age_band', op: 'eq', value: '60+' };
+
   // Boundaries: gte, lte, gt, lt
   let m;
   if ((m = /(\d+)\s+(?:taka\s+|minutes?\s+)?(?:ago\s+)?or\s+more/i.exec(clause)) || (m = /at\s+least\s+(\d+)/i.exec(clause))) {
@@ -300,7 +303,7 @@ function parseCondition(raw) {
   const anyHead = /^(?:any one of these|any of these|any of the following):\s*([\s\S]+)$/i.exec(s);
   if (anyHead) {
     const { masked, unmask } = mask(anyHead[1]);
-    const parts = splitTop(masked, /,\s*or\s+|,\s*|\s+or\s+/i).map((p) => parseCondition(unmask(p)));
+    const parts = splitTop(masked, /,\s*or\s+|,\s*|\s+or\s+(?!more\b|less\b|older\b|null\b)/i).map((p) => parseCondition(unmask(p)));
     return parts.length === 1 ? parts[0] : { any: parts };
   }
 

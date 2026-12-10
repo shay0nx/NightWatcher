@@ -113,3 +113,27 @@ test('Audit #7: diverse RL §1.7 English paraphrases compile accurately', () => 
   });
   assert.deepEqual(r4.when, { all: [] });
 });
+
+test('Audit #7 regression: "or more" and "or less" inside any/all lists do not split elements', () => {
+  const rAny = deterministicCompileRule({
+    id: 'REG-ANY',
+    text: 'Hold it for the analysts as card testing when any one of these: the amount is 500 or more or the amount is 10 or less. Once that matches, keep checking the rest.',
+  });
+  assert.deepEqual(rAny.when, {
+    any: [
+      { fact: 'event.amount', op: 'gte', value: 500 },
+      { fact: 'event.amount', op: 'lte', value: 10 },
+    ],
+  });
+
+  const rAll = deterministicCompileRule({
+    id: 'REG-ALL',
+    text: 'If all of these: the amount is 100 or more, the customer\'s SIM was swapped 60 minutes ago or less, then decline it as an account takeover, and don\'t check any further rules.',
+  });
+  assert.deepEqual(rAll.when, {
+    all: [
+      { fact: 'event.amount', op: 'gte', value: 100 },
+      { fact: 'f.mins_since_sim_swap', op: 'lte', value: 60 },
+    ],
+  });
+});
