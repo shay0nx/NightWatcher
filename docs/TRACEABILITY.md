@@ -4,7 +4,7 @@ Sources read in full: PS = Night_Watch_Problem_Statement.pdf (17 pp), RL = Night
 N0 = Night_Watch_Night_0.json (7 deliveries). Participant Guidelines: STILL NOT AVAILABLE.
 "Explicit" = the document states it. "Interpretation" = my reading; needs your/organizer confirmation.
 Status vocabulary: Done = implemented AND tested AND consistent with official text. Needs-fix = implemented but contradicts official text.
-Verification date: M1 commit 32df06a. No code was changed during this verification.
+Verification date: M1 commit 32df06a. M1-fix applied afterwards (see section E); sections A1-A4 below are the pre-fix findings, kept as the record.
 
 ## A. Milestone 1 verification: confirmed, wrong, missing
 
@@ -69,7 +69,7 @@ Legend for status: Done / Needs-fix / Not started / Blocked-ambiguity.
 | API-01 | Public HTTPS base URL, self-hosted | PS §5 p6, §13 | Not started |
 | API-02 | /health 200 `{"status":"ok"}`, grader waits up to 90 s | PS §5 p6, §12 | Done locally |
 | API-03 | All events via POST /decide | PS §5 p6 | Partial |
-| API-04 | Only 200/400/409/422 (422 only on SESSION_START/RULES_UPDATE); else every check fails | PS §5.1 | Needs-fix (501, message field) |
+| API-04 | Only 200/400/409/422 (422 only on SESSION_START/RULES_UPDATE); else every check fails | PS §5.1 | Partial: error bodies fixed (E); temporary 501 for unprocessed events remains until M2/M3 |
 | API-05 | 8 s per request incl. held events and compile; timeout => no money effect | PS §5.1, §12, RL §1.8 | Not started |
 | API-06 | Synchronous, no callbacks | PS §2 p5 | By design |
 | API-07 | Up until 12 Dec 10:00 PM | PS §4 p6, §12 | Not started |
@@ -79,13 +79,13 @@ Legend for status: Done / Needs-fix / Not started / Blocked-ambiguity.
 | ID | Requirement | Status |
 |---|---|---|
 | VAL-01 | 400 MALFORMED_JSON | Done |
-| VAL-02 | 400 MISSING_FIELD absent/null (first_seen null is valid; memo optional) | Needs-fix (nested blocks, customer) |
-| VAL-03 | 400 INVALID_FIELD wrong type/impossible value (non-integer or non-positive amount, unknown rail, malformed timestamp) | Needs-fix (enums, nested, received_at) |
+| VAL-02 | 400 MISSING_FIELD absent/null (first_seen null is valid; memo optional) | Done (all blocks; tests in foundation.test.js) |
+| VAL-03 | 400 INVALID_FIELD wrong type/impossible value (non-integer or non-positive amount, unknown rail, malformed timestamp) | Done (enums, nested blocks, received_at; tests) |
 | VAL-04 | 400 UNKNOWN_TYPE | Done |
 | VAL-05 | 400 UNKNOWN_SESSION | Done (order vs other checks: see C) |
-| VAL-06 | 400 UNKNOWN_ACCOUNT | Not started |
+| VAL-06 | 400 UNKNOWN_ACCOUNT | Done (tests: money-out, money-in, bill, INTERNAL counterparty, per-session) |
 | VAL-07 | 400 changes no state, not stored, does not take its seq's turn | Partial (needs M2) |
-| VAL-08 | Timestamp format | Needs-fix (received_at) |
+| VAL-08 | Timestamp format | Done (ts, received_at, config.night_start/night_end) |
 
 ### B3. Sequencing, duplicates (PS §6 p7, §6.2, §8.4)
 | ID | Requirement | Status |
@@ -111,6 +111,26 @@ Correction to the audit's key grouping: f.cust_amt_60m counts TRANSFER and LOGIN
 
 ### B7. Submission (PS §4 p6, §13 p15, §14 p16)
 SUB-01..05 as before. Participant Guidelines (conduct rules, AI-tool rules, restart rules) still missing.
+
+## E. M1-fix results (this change)
+
+Run with `npm test` (tests bind a local port): **20 tests, 20 pass, 0 fail.** Tests are built from the official Night 0 JSON (`docs/Night_Watch_Night_0.json`); all 7 official events pass validation and seq 1 returns the official ACK body.
+
+| Correction | Ref | Code | Test |
+|---|---|---|---|
+| customer is a block with 7 typed fields + enums | PS §7.5 | validation/event.js CUSTOMER | customer block test |
+| counterparty/beneficiary/merchant blocks; first_seen key required, null or YYYY-MM-DD | PS §7.6 | event.js, time.js isValidDate | counterparty, BENEFICIARY_ADD, CARD_TXN tests |
+| geo string, memo optional string, other strings | PS §7.3-7.4 | event.js | TRANSFER, memo, LOGIN, remaining-types tests |
+| enums rail, entry_mode, segment, age_band, verdict | PS §7.4-7.5 | config/constants.js | enum cases in the tests above |
+| received_at timestamp | PS §7.2 | event.js ENVELOPE | envelope test |
+| config: timestamps, integers, accounts array of {account_id, customer_id, balance}, rules object (ruleset contents not validated, RL §1.1) | PS §7.7 | event.js CONFIG | SESSION_START config test |
+| RULES_UPDATE.rules must be an object | PS §7.3, §9 | event.js | RULES_UPDATE cases |
+| error body exactly `{"error":CODE}`; 422 = COMPILATION_FAILED mapped (not yet emitted) | PS §5.1, §8.4; RL §1.8 | errors.js, constants.js | error shape test |
+| UNKNOWN_ACCOUNT (money event account_id, INTERNAL counterparty) per session | PS §8.4 | app.js checkAccounts, session.accountIds | UNKNOWN_ACCOUNT tests |
+| body-reader failures (bad charset, too large) => 400 MALFORMED_JSON JSON | PS §5.1 | app.js error middleware | VAL-01 test (utf-16 charset) |
+
+Not changed (out of scope): the temporary 501 for non-SESSION_START events, session creation stub, seq/ordering, duplicates, and anything touching C1-C5.
+Interpretation choices made in this fix (flag if you disagree): empty strings are accepted as strings (PS only says "string"); `hold_capacity_per_hour`/`gap_timeout_ms`/`balance`/`*_days` accept any integer (PS only says integer); `seq`/`ref_seq` stay positive integers (unchanged from M1); a malformed event is reported as its field error before UNKNOWN_SESSION/UNKNOWN_ACCOUNT.
 
 ## C. Unresolved ambiguities (not settled by any official document)
 | # | Question | References and why it is open | Needs |

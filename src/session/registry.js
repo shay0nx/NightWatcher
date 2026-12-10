@@ -4,6 +4,7 @@ function createSession(id, config) {
   return {
     id,
     config,
+    accountIds: new Set(config.accounts.map((a) => a.account_id)), // for UNKNOWN_ACCOUNT (PS §8.4)
     nextSeq: 2, // seq 1 is SESSION_START (SEQ-02)
     createdAt: Date.now(),
   };

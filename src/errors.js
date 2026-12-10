@@ -6,14 +6,13 @@ class ApiError extends Error {
     super(detail || code);
     this.code = code;
     this.status = ERROR_STATUS[code] || 400;
-    this.detail = detail;
+    this.detail = detail; // for logs only; never sent to the client
   }
 }
 
-// ASSUMPTION (pending PS 8.4): body is {"error": CODE, "message": detail}.
-// Kept in ONE function so it is trivial to change once the official shape is known.
+// PS §8.4: the body is exactly {"error":"<CODE>"}.
 function errorBody(err) {
-  return { error: err.code, message: err.detail || err.code };
+  return { error: err.code };
 }
 
 module.exports = { ApiError, errorBody };

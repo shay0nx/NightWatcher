@@ -12,6 +12,11 @@ const MONEY_IN = Object.freeze(['SALARY_CREDIT', 'REMITTANCE_IN']);
 const MONEY_OUT = Object.freeze(['TRANSFER', 'MFS_CASHOUT', 'CARD_TXN', 'BILL_PAY']);
 
 const VERDICTS = Object.freeze(['FRAUD', 'LEGIT']);
+// Published enums (PS §7.4, §7.5)
+const RAILS = Object.freeze(['NPSB', 'BEFTN', 'RTGS', 'INTERNAL']);
+const ENTRY_MODES = Object.freeze(['ONLINE', 'POS']);
+const SEGMENTS = Object.freeze(['STUDENT', 'SALARIED', 'BUSINESS', 'ELDERLY', 'EXPAT_FAMILY', 'GENERAL']);
+const AGE_BANDS = Object.freeze(['18-25', '26-35', '36-45', '46-59', '60+']);
 
 const ERROR_STATUS = Object.freeze({
   MALFORMED_JSON: 400,
@@ -22,16 +27,9 @@ const ERROR_STATUS = Object.freeze({
   UNKNOWN_ACCOUNT: 400,
   STALE_SEQ: 409,
   PAYLOAD_MISMATCH: 409,
-  // 422 code name is not stated in the audit: see PENDING_OFFICIAL_VALUES.
+  COMPILATION_FAILED: 422, // PS §5.1, §8.4; only on SESSION_START / RULES_UPDATE
 });
 
-const PENDING_OFFICIAL_VALUES = Object.freeze([
-  'enum: transfer rail values',
-  'enum: card entry_mode values',
-  'enum: customer segment / age_band values',
-  'name of the 422 error code',
-  'exact JSON shape of an error body (PS 8.4)',
-  'exact nested shapes: geo, counterparty, beneficiary, config.accounts, config.rules',
-]);
-
-module.exports = { EVENT_TYPES, MONEY_IN, MONEY_OUT, VERDICTS, ERROR_STATUS, PENDING_OFFICIAL_VALUES };
+module.exports = {
+  EVENT_TYPES, MONEY_IN, MONEY_OUT, VERDICTS, RAILS, ENTRY_MODES, SEGMENTS, AGE_BANDS, ERROR_STATUS,
+};
