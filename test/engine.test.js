@@ -60,17 +60,37 @@ test('SEQ-04 several consecutive gaps all expire together (not 1 timeout each)',
   assert.ok(Date.now() - t0 < 400);
 });
 
-test('SEQ-06/07 duplicate replays first response; different payload is PAYLOAD_MISMATCH', async () => {
+test('SEQ-06/07 duplicate replays first response even if received_at differs; other payload diffs return PAYLOAD_MISMATCH', async () => {
   const { s } = await open();
   const e = transfer(2, 100);
   const first = await s.submit(e);
-  const again = await s.submit(transfer(2, 100)); // identical parsed payload
+  const again = await s.submit({ ...transfer(2, 100), received_at: ts(50) }); // same payload, different received_at
   assert.deepEqual(again, first);
   assert.equal(s.accounts.get('A-1').avail, 900); // not debited twice
   const mism = await s.submit(transfer(2, 101));
   assert.deepEqual(mism, { status: 409, body: { error: 'PAYLOAD_MISMATCH' } });
-  const mismTime = await s.submit({ ...transfer(2, 100), received_at: ts(50) });
-  assert.deepEqual(mismTime, { status: 409, body: { error: 'PAYLOAD_MISMATCH' } });
+});
+
+test('SEQ-06 concurrent in-flight duplicates with different received_at share one result', async () => {
+  const { s } = await open();
+  // seq 2 missing -> seq 3 held behind gap; two concurrent copies with different received_at arrive together
+  const p1 = s.submit({ ...transfer(3, 100), received_at: ts(10) });
+  const p2 = s.submit({ ...transfer(3, 100), received_at: ts(25) });
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.status, 200);
+  assert.deepEqual(r1, r2);
+  assert.equal(s.accounts.get('A-1').avail, 900);
+});
+
+test('RUL multi-match precedence: DECLINE > HOLD > APPROVE, reason_codes only from winning decision', async () => {
+  const r1 = rule('R-APP', 1, always, { decision: 'APPROVE', reason: 'NONE', freeze: false });
+  const r2 = rule('R-HLD', 2, always, { decision: 'HOLD', reason: 'ACCOUNT_TAKEOVER', freeze: false });
+  const r3 = rule('R-DEC', 3, always, { decision: 'DECLINE', reason: 'MULE_ACTIVITY', freeze: false });
+  const { s } = await open(ruleset([r1, r2, r3]));
+  const res = await s.submit(transfer(2, 100));
+  assert.equal(res.body.decision, 'DECLINE');
+  assert.deepEqual(res.body.reason_codes, ['MULE_ACTIVITY']); // excludes ACCOUNT_TAKEOVER from HOLD
+  assert.deepEqual(res.body.matched_rules, ['R-APP', 'R-HLD', 'R-DEC']);
 });
 
 test('SEQ-06 identical copies in flight share one result; waiting duplicate with other payload is a mismatch', async () => {

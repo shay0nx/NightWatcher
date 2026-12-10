@@ -10,13 +10,13 @@ const ACK = () => ({ decision: 'ACK', reason_codes: ['NONE'], matched_rules: [],
 const ok = (body) => ({ status: 200, body });
 const err = (status, code) => ({ status, body: { error: code } });
 
-// Stable stringify so key order never matters; compares whole parsed payload (assumption).
+// Stable stringify so key order never matters; organizer clarification: received_at may differ on duplicates.
 function canonical(v) {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
   return JSON.stringify(v);
 }
-const payloadHash = (obj) => canonical(obj);
+const payloadHash = (obj) => { const { received_at, ...rest } = obj; return canonical(rest); }; // eslint-disable-line no-unused-vars
 
 class Session {
   constructor(id, config, { compiler, now = Date.now, logger = console } = {}) {
